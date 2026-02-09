@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Wiener Linien Monitor</title>
+<style>
+body { margin:0; background:#111; font-family:Arial,sans-serif; color:white; }
+.container { width:900px; max-width:100%; margin:auto; padding:20px; }
+.topbar { display:flex; justify-content:space-between; margin-bottom:20px; }
+.clock { background:#222; padding:14px 28px; border-radius:12px; font-size:26px; }
+.title { text-align:center; margin-bottom:15px; }
+.panel { background:#2b2b2b; border-radius:18px; padding:22px; }
+.header-line { font-size:28px; margin-bottom:15px; font-weight:bold; }
+.departure { display:flex; justify-content:space-between; align-items:center; padding:8px 14px; border-bottom:1px solid #444; margin-bottom:5px; }
+.line-box { background:#d60000; padding:8px 18px; border-radius:10px; font-weight:bold; font-size:24px; }
+.time { color:orange; font-size:32px; font-weight:bold; }
+.loading { color:#aaa; font-size:28px; text-align:center; padding:20px; }
+</style>
+</head>
+<body>
+
+<div class="container">
+    <div class="topbar">
+        <div>Wiener Linien</div>
+        <div class="clock" id="clock">--:--</div>
+    </div>
+
+    <div class="title">
+        <h1>U1 Oberlaa → Leopoldau</h1>
+    </div>
+
+    <div class="panel">
+        <div class="header-line">Nächste Ankünfte</div>
+
+        <div id="loading" class="loading">LÄDT…</div>
+
+        <div id="departures" style="display:none;">
+            <div class="departure"><div class="line-box">U1</div><div class="time" id="t0">--</div></div>
+            <div class="departure"><div class="line-box">U1</div><div class="time" id="t1">--</div></div>
+            <div class="departure"><div class="line-box">U1</div><div class="time" id="t2">--</div></div>
+            <div class="departure"><div class="line-box">U1</div><div class="time" id="t3">--</div></div>
+        </div>
+
+    </div>
+</div>
+
+<script>
+
+// Uhr
+function updateClock(){
+    const now = new Date();
+    document.getElementById("clock").innerText =
+        String(now.getHours()).padStart(2,"0") + ":" +
+        String(now.getMinutes()).padStart(2,"0");
+}
+updateClock();
+setInterval(updateClock,1000);
+
+
+// U1 LIVE SYSTEM
+const stopId = "4134";
+let hasData = false;
+
+async function fetchTimes(){
+
+    try{
+        const response = await fetch(
+            "https://api.allorigins.win/raw?url=" +
+            encodeURIComponent("https://www.wienerlinien.at/ogd_realtime/monitor?rbl=" + stopId),
+            { cache: "no-store" }
+        );
+
+        const data = await response.json();
+
+        const monitors = data?.data?.monitors;
+        if(!monitors || monitors.length === 0) throw "Keine Monitors";
+
+        const lines = monitors[0].lines;
+        const u1 = lines.find(l => l.name === "U1");
+        if(!u1 || !u1.departures?.departure?.length) throw "Keine Abfahrten";
+
+        const deps = u1.departures.departure;
+        const now = new Date();
+        let valid = 0;
+
+        for(let i=0;i<4;i++){
+            const dep = deps[i];
+            const el = document.getElementById("t"+i);
+
+            if(!dep?.departureTime) {
+                el.innerText="--";
+                continue;
+            }
+
+            const timeStr = dep.departureTime.timeReal || dep.departureTime.timePlanned;
+            if(!timeStr){
+                el.innerText="--";
+                continue;
+            }
+
+            const depTime = new Date(timeStr);
+            const diff = Math.floor((depTime - now)/60000);
+
+            if(diff >= 0){
+                el.innerText = diff + " Min";
+                valid++;
+            } else {
+                el.innerText="--";
+            }
+        }
+
+        if(valid === 0) throw "Keine gültigen Zeiten";
+
+        // Daten OK → Anzeige aktivieren
+        if(!hasData){
+            document.getElementById("loading").style.display="none";
+            document.getElementById("departures").style.display="block";
+            hasData = true;
+        }
+
+    }catch(e){
+
+        // Wenn Fehler → wieder Ladeanzeige
+        if(hasData){
+            document.getElementById("departures").style.display="none";
+            document.getElementById("loading").style.display="block";
+            hasData = false;
+        }
+    }
+}
+
+// IMMER wieder probieren – alle 2 Sekunden
+setInterval(fetchTimes,2000);
+fetchTimes();
+
+</script>
+
+</body>
+</html>
